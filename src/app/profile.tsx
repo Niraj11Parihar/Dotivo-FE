@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View, Pressable, Alert, ScrollView, Share } from 'react-native';
-import { ScreenWrapper } from '../components/common/ScreenWrapper';
+import { ScreenWrapper, ConfirmationModal } from '../components/common';
 import { theme } from '../config/constants/theme';
 import { useAuthStore } from '../store/slices/authStore';
 import { useGoalStore } from '../store/slices/goalStore';
@@ -13,6 +13,8 @@ export default function ProfileScreen() {
   const { currentStreak, bestStreak, greenDaysThisMonth, badges, weeklyStats } = useGoalStore();
   const router = useRouter();
   const [exporting, setExporting] = useState(false);
+  const [logoutConfirmVisible, setLogoutConfirmVisible] = useState(false);
+  const [deleteAccountConfirmVisible, setDeleteAccountConfirmVisible] = useState(false);
 
   const handleLogout = async () => {
     if (isGuest) {
@@ -20,14 +22,7 @@ export default function ProfileScreen() {
       router.replace('/auth');
       return;
     }
-
-    Alert.alert('Logout', 'Are you sure you want to log out?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Logout', style: 'destructive', onPress: () => {
-        logout();
-        router.replace('/auth');
-      }},
-    ]);
+    setLogoutConfirmVisible(true);
   };
 
   const handleExportData = async () => {
@@ -51,25 +46,7 @@ export default function ProfileScreen() {
   };
 
   const handleDeleteAccount = () => {
-    Alert.alert(
-      'Delete Account',
-      'This will permanently delete your account and all data. This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete Account',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await userService.deleteAccount();
-              await logout();
-            } catch (e) {
-              Alert.alert('Error', 'Could not delete account. Please try again.');
-            }
-          },
-        },
-      ]
-    );
+    setDeleteAccountConfirmVisible(true);
   };
 
   const initial = (user?.name?.[0] ?? '?').toUpperCase();
@@ -191,6 +168,39 @@ export default function ProfileScreen() {
         </View>
         <View style={{ height: 40 }} />
       </ScrollView>
+      <ConfirmationModal
+        visible={logoutConfirmVisible}
+        title="Logout"
+        message="Are you sure you want to log out?"
+        confirmText="Logout"
+        cancelText="Cancel"
+        isDestructive
+        onConfirm={() => {
+          setLogoutConfirmVisible(false);
+          logout();
+          router.replace('/auth');
+        }}
+        onCancel={() => setLogoutConfirmVisible(false)}
+      />
+
+      <ConfirmationModal
+        visible={deleteAccountConfirmVisible}
+        title="Delete Account"
+        message="This will permanently delete your account and all data. This cannot be undone."
+        confirmText="Delete Account"
+        cancelText="Cancel"
+        isDestructive
+        onConfirm={async () => {
+          setDeleteAccountConfirmVisible(false);
+          try {
+            await userService.deleteAccount();
+            await logout();
+          } catch (e) {
+            Alert.alert('Error', 'Could not delete account. Please try again.');
+          }
+        }}
+        onCancel={() => setDeleteAccountConfirmVisible(false)}
+      />
     </ScreenWrapper>
   );
 }

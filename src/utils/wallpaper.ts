@@ -10,6 +10,7 @@ export type DotSize = 'small' | 'medium' | 'large';
 export type ElementPosition = 'top' | 'center' | 'bottom';
 
 export interface WallpaperConfig {
+  enabled: boolean;
   colors: {
     primary: string;
     empty: string;
@@ -51,6 +52,7 @@ export interface WallpaperPayload {
 }
 
 export const DEFAULT_WALLPAPER_CONFIG: WallpaperConfig = {
+  enabled: true,
   colors: {
     primary: '#10B981',
     empty: '#1E2D45',
@@ -126,14 +128,15 @@ export async function getWallpaperPayload(): Promise<WallpaperPayload | null> {
     if (stored) {
       const parsed = JSON.parse(stored) as WallpaperPayload;
       // Migrate old payloads missing new fields
-      const config = parsed.config ?? DEFAULT_WALLPAPER_CONFIG;
-      if (!config.layout.dotShape) config.layout.dotShape = 'rounded';
-      if (!config.layout.dotSize) config.layout.dotSize = 'medium';
-      if (config.layout.dotOpacityMin == null) config.layout.dotOpacityMin = 0.15;
-      if (config.layout.dotOpacityMax == null) config.layout.dotOpacityMax = 1.0;
-      if (!config.text.showQuote == null) config.text.showQuote = true;
-      if (!config.text.quoteText) config.text.quoteText = 'Discipline equals freedom.';
-      return { ...parsed, config };
+       const config = parsed.config ?? DEFAULT_WALLPAPER_CONFIG;
+       if (config.enabled == null) config.enabled = true;
+       if (!config.layout.dotShape) config.layout.dotShape = 'rounded';
+       if (!config.layout.dotSize) config.layout.dotSize = 'medium';
+       if (config.layout.dotOpacityMin == null) config.layout.dotOpacityMin = 0.15;
+       if (config.layout.dotOpacityMax == null) config.layout.dotOpacityMax = 1.0;
+       if (!config.text.showQuote == null) config.text.showQuote = true;
+       if (!config.text.quoteText) config.text.quoteText = 'Discipline equals freedom.';
+       return { ...parsed, config };
     }
   } catch (e) { }
   return null;

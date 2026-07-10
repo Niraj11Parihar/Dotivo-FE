@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const BASE_URL = 'https://dotivo-be.onrender.com';
 const api = axios.create({
   baseURL: BASE_URL,
+  timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -18,6 +19,12 @@ api.interceptors.request.use(async (config) => {
   return config;
 });
 
+let onUnauthorizedCallback: (() => void) | null = null;
+
+export const setUnauthorizedCallback = (callback: () => void) => {
+  onUnauthorizedCallback = callback;
+};
+
 // Interceptor to handle 401 Unauthorized responses
 api.interceptors.response.use(
   (response) => response,
@@ -25,7 +32,9 @@ api.interceptors.response.use(
     if (error.response && error.response.status === 401) {
       console.warn('Authentication token expired or invalid. Clearing token.');
       await AsyncStorage.removeItem('access_token');
-      // In a full app, you would also trigger a navigation event to the Login screen here
+      if (onUnauthorizedCallback) {
+        onUnauthorizedCallback();
+      }
     }
     return Promise.reject(error);
   }

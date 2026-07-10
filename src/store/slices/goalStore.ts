@@ -6,6 +6,27 @@ import { syncWallpaperData } from '../../utils/wallpaper';
 import { GOAL_CATEGORIES } from '../../config/constants/goalTemplates';
 import { ALL_QUOTES } from '../../config/constants/quotes';
 import { quoteService } from '../../config/restClient';
+import { getLocalDateString } from '../../utils';
+import NetInfo from '@react-native-community/netinfo';
+
+async function isOnline(): Promise<boolean> {
+  const state = await NetInfo.fetch();
+  return Boolean(
+    state.isConnected &&
+    state.isInternetReachable !== false
+  );
+}
+
+function createOpId() {
+  return `op-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+}
+
+function shouldQueueError(error: any) {
+  if (!error.response) return true;
+  const status = error.response.status;
+  if (status >= 500) return true;
+  return false;
+}
 
 export type GoalCategory = typeof GOAL_CATEGORIES[number];
 
@@ -30,6 +51,7 @@ export interface DayPlanGoal {
   completedCount: number;
   isDailyMinimum: boolean;
   color: string;
+  icon?: string;
   status: 'grey' | 'partial' | 'green' | 'skipped';
 }
 
@@ -50,9 +72,9 @@ export interface HistoryItem {
 }
 
 export interface WeeklyStats {
-  bestDayOfWeek: number;   // 0=Sun, 1=Mon ...
+  bestDayOfWeek: number;
   worstDayOfWeek: number;
-  goalCompletionRates: Record<string, number>; // goalTemplateId -> 0..1
+  goalCompletionRates: Record<string, number>;
   last7DayScores: number[];
   totalGreenDays: number;
   totalCompletedThisMonth: number;
@@ -99,6 +121,7 @@ export interface GoalState {
   isSyncing: boolean;
   hasHydrated: boolean;
   customThemes: CustomTheme[];
+  lastMoodPromptDate: string | null;
 
   quotes: string[];
 
@@ -122,6 +145,7 @@ export interface GoalState {
   _setHasHydrated: (state: boolean) => void;
   saveCustomTheme: (theme: CustomTheme) => void;
   deleteCustomTheme: (id: string) => void;
+  clearStore: () => void;
 }
 
 // ─── Pure helpers ──────────────────────────────────────────────────
@@ -163,6 +187,7 @@ function buildFallbackPlan(date: string, templates: GoalTemplate[]): DayPlan {
       completedCount: 0,
       isDailyMinimum: t.isDailyMinimum,
       color: t.color,
+      icon: t.icon,
       status: 'grey',
     })),
   };
@@ -179,13 +204,19 @@ function mergePlanWithTemplates(plan: DayPlan, templates: GoalTemplate[]): DayPl
         completedCount: 0,
         isDailyMinimum: t.isDailyMinimum,
         color: t.color,
+        icon: t.icon,
         status: 'grey',
       });
     }
   });
   const enriched = mergedGoals.map((g) => {
     const template = templates.find((t) => t._id === g.goalTemplateId);
-    return { ...g, color: template?.color ?? g.color ?? '#10B981' };
+    return {
+      ...g,
+      status: g.status || computeGoalStatus(g.completedCount, g.targetCount),
+      color: template?.color ?? g.color ?? '#10B981',
+      icon: template?.icon ?? g.icon
+    };
   });
   return { ...plan, goals: enriched };
 }
@@ -196,12 +227,11 @@ function calculateStreaks(history: HistoryItem[]): {
   greenDaysThisMonth: number;
 } {
   const sorted = [...history].sort((a, b) => (a.date > b.date ? -1 : 1));
-  const thisMonth = new Date().toISOString().slice(0, 7);
+  const thisMonth = getLocalDateString().slice(0, 7);
   let greenDaysThisMonth = 0;
   let currentStreak = 0;
   let currentStreakBroken = false;
-  const offset = new Date().getTimezoneOffset() * 60000;
-  const todayStr = new Date(new Date().getTime() - offset).toISOString().split('T')[0];
+  const todayStr = getLocalDateString();
 
   for (const item of sorted) {
     if (item.date.startsWith(thisMonth) && item.status === 'green') {
@@ -259,7 +289,7 @@ function calculateWeeklyStats(history: HistoryItem[]): WeeklyStats {
     if (avg < avgByDay[worstDayOfWeek]) worstDayOfWeek = i;
   });
 
-  const thisMonth = new Date().toISOString().slice(0, 7);
+  const thisMonth = getLocalDateString().slice(0, 7);
   const totalGreenDays = history.filter(h => h.status === 'green').length;
   const totalCompletedThisMonth = history.filter(
     h => h.date.startsWith(thisMonth) && h.status === 'green'
@@ -308,10 +338,32 @@ export const useGoalStore = create<GoalState>()(
       isSyncing: false,
       hasHydrated: false,
       customThemes: [],
+      lastMoodPromptDate: null,
       quotes: ALL_QUOTES,
 
       setHasOnboarded: (val) => set({ hasOnboarded: val }),
       _setHasHydrated: (state) => set({ hasHydrated: state }),
+
+      clearStore: () => {
+        set({
+          templates: [],
+          currentPlan: null,
+          history: [],
+          historyRange: 30,
+          isLoading: false,
+          error: null,
+          currentStreak: 0,
+          bestStreak: 0,
+          greenDaysThisMonth: 0,
+          weeklyStats: null,
+          badges: [],
+          hasOnboarded: false,
+          offlineQueue: [],
+          isSyncing: false,
+          customThemes: [],
+          lastMoodPromptDate: null,
+        });
+      },
 
       fetchQuotes: async () => {
         try {
@@ -341,25 +393,42 @@ export const useGoalStore = create<GoalState>()(
         const token = await AsyncStorage.getItem('access_token');
         if (!token) return;
 
-        if (state.offlineQueue.length === 0) return;
+        if (get().offlineQueue.length === 0) return;
 
         set({ isSyncing: true });
 
         let localToServerIdMap: Record<string, string> = {};
         let syncFailed = false;
 
-        const updatedQueue = [...state.offlineQueue];
-
-        while (updatedQueue.length > 0) {
-          const op = updatedQueue[0];
+        while (get().offlineQueue.length > 0) {
+          const op = get().offlineQueue[0];
           try {
             if (op.type === 'CREATE_GOAL') {
               const res = await goalService.createTemplate(op.payload);
-              localToServerIdMap[op.localId] = res._id;
+              const serverId = res._id;
+              localToServerIdMap[op.localId] = serverId;
+
+              // Apply ID mapping immediately to state (templates, currentPlan, offlineQueue)
+              set((s) => {
+                return {
+                  templates: s.templates.map(t => t._id === op.localId ? { ...t, _id: serverId } : t),
+                  currentPlan: s.currentPlan ? {
+                    ...s.currentPlan,
+                    goals: s.currentPlan.goals.map(g => g.goalTemplateId === op.localId ? { ...g, goalTemplateId: serverId } : g)
+                  } : null,
+                  offlineQueue: s.offlineQueue.map(item => {
+                    if (item.type === 'UPDATE_GOAL' || item.type === 'DELETE_GOAL' || item.type === 'UPSERT_COMPLETION') {
+                      if (item.goalId === op.localId) {
+                        return { ...item, goalId: serverId };
+                      }
+                    }
+                    return item;
+                  })
+                };
+              });
             }
             else if (op.type === 'UPDATE_GOAL') {
               const actualId = localToServerIdMap[op.goalId] || op.goalId;
-              // If it's a local ID and not in map, it must have been deleted or never created on backend. Safe to ignore or retry later.
               if (!actualId.startsWith('local-')) {
                 await goalService.updateTemplate(actualId, op.payload);
               }
@@ -381,21 +450,32 @@ export const useGoalStore = create<GoalState>()(
                 });
               }
             }
-            // Operation succeeded, remove it from queue
-            updatedQueue.shift();
-            // Update queue in state immediately in case of crash
-            set({ offlineQueue: [...updatedQueue] });
+
+            // Operation succeeded, remove it from queue dynamically
+            set((s) => ({
+              offlineQueue: s.offlineQueue.filter(item => item.id !== op.id)
+            }));
           } catch (e: any) {
-            console.log('[Sync] Operation failed:', e.message);
+            const status = e.response?.status;
+            console.log('[Sync] Operation failed:', e.message, 'Status:', status, 'Op:', op.type);
+
+            if (status === 404 || status === 400) {
+              console.log(`[Sync] Discarding operation of type ${op.type} due to client error status ${status}`);
+              set((s) => ({
+                offlineQueue: s.offlineQueue.filter(item => item.id !== op.id)
+              }));
+              continue;
+            }
+
             // Increment retry count, stop syncing
-            op.retryCount += 1;
-            set({ offlineQueue: [...updatedQueue] });
+            set((s) => ({
+              offlineQueue: s.offlineQueue.map(item => item.id === op.id ? { ...item, retryCount: item.retryCount + 1 } : item)
+            }));
             syncFailed = true;
             break;
           }
         }
 
-        // Apply ID mappings to local state if we created any goals
         if (Object.keys(localToServerIdMap).length > 0) {
           const mapId = (id: string) => localToServerIdMap[id] || id;
 
@@ -405,25 +485,24 @@ export const useGoalStore = create<GoalState>()(
               ...s.currentPlan,
               goals: s.currentPlan.goals.map(g => ({ ...g, goalTemplateId: mapId(g.goalTemplateId) }))
             } : null,
-            offlineQueue: s.offlineQueue.map(op => {
-              if (op.type === 'UPDATE_GOAL' || op.type === 'DELETE_GOAL' || op.type === 'UPSERT_COMPLETION') {
-                return { ...op, goalId: mapId(op.goalId) };
+            offlineQueue: s.offlineQueue.map(item => {
+              if (item.type === 'UPDATE_GOAL' || item.type === 'DELETE_GOAL' || item.type === 'UPSERT_COMPLETION') {
+                return { ...item, goalId: mapId(item.goalId) };
               }
-              return op;
+              return item;
             })
           }));
         }
 
         set({ isSyncing: false });
 
-        // Always fetch public quotes regardless of personal sync success
         await get().fetchQuotes();
 
-        // Only fetch fresh personal data if queue is entirely empty so we don't overwrite pending data
-        if (!syncFailed && updatedQueue.length === 0) {
+        if (!syncFailed && get().offlineQueue.length === 0) {
           await get().fetchTemplates();
-          const today = new Date().toISOString().split('T')[0];
+          const today = getLocalDateString();
           await get().fetchDailyPlan(today);
+          await get().fetchHistory();
         }
       },
 
@@ -570,8 +649,7 @@ export const useGoalStore = create<GoalState>()(
           for (let i = 0; i < effectiveRange; i++) {
             const d = new Date(today);
             d.setDate(today.getDate() - i);
-            const offset = d.getTimezoneOffset() * 60000;
-            const dateStr = new Date(d.getTime() - offset).toISOString().split('T')[0];
+            const dateStr = getLocalDateString(d);
 
             const existing = rawHistory.find((h: any) => h.date === dateStr);
             const currentPlan = get().currentPlan;
@@ -586,7 +664,14 @@ export const useGoalStore = create<GoalState>()(
                 goals: currentPlan.goals,
               });
             } else if (existing) {
-              continuousHistory.push(existing);
+              const enrichedGoals = (existing.goals || []).map((g: any) => ({
+                ...g,
+                status: g.status || computeGoalStatus(g.completedCount, g.targetCount)
+              }));
+              continuousHistory.push({
+                ...existing,
+                goals: enrichedGoals,
+              });
             } else {
               continuousHistory.push({
                 date: dateStr,
@@ -613,60 +698,141 @@ export const useGoalStore = create<GoalState>()(
       },
 
       addTemplate: async (data) => {
+        const online = await isOnline();
+
+        if (online) {
+          try {
+            const createdTemplate = await goalService.createTemplate(data);
+
+            set((state) => ({
+              templates: [...state.templates, createdTemplate],
+            }));
+
+            const today = getLocalDateString();
+            await get().fetchDailyPlan(today).catch(() => { });
+            get().checkAndAwardBadges();
+
+            return;
+          } catch (error: any) {
+            if (!shouldQueueError(error)) {
+              set({ error: error.message });
+              return;
+            }
+          }
+        }
+
+        // Offline fallback flow
         const localId = `local-${Date.now()}`;
         const newTemplate = { ...data, _id: localId };
 
         set((state) => ({
           templates: [...state.templates, newTemplate],
-          offlineQueue: [...state.offlineQueue, {
-            id: `op-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-            type: 'CREATE_GOAL',
-            localId,
-            payload: data,
-            createdAt: new Date().toISOString(),
-            retryCount: 0
-          }]
+          offlineQueue: [
+            ...state.offlineQueue,
+            {
+              id: createOpId(),
+              type: 'CREATE_GOAL',
+              localId,
+              payload: data,
+              createdAt: new Date().toISOString(),
+              retryCount: 0,
+            },
+          ],
         }));
 
-        const today = new Date().toISOString().split('T')[0];
-        await get().fetchDailyPlan(today);
+        const today = getLocalDateString();
+        get().fetchDailyPlan(today).catch(() => { });
         get().checkAndAwardBadges();
-        get().syncWithBackend();
       },
 
       updateTemplate: async (id, data) => {
         set((state) => ({
-          templates: state.templates.map(t => t._id === id ? { ...t, ...data } : t),
-          offlineQueue: [...state.offlineQueue, {
-            id: `op-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-            type: 'UPDATE_GOAL',
-            goalId: id,
-            payload: data,
-            createdAt: new Date().toISOString(),
-            retryCount: 0
-          }]
+          templates: state.templates.map((t) =>
+            t._id === id ? { ...t, ...data } : t
+          ),
         }));
 
-        const today = new Date().toISOString().split('T')[0];
-        await get().fetchDailyPlan(today);
-        get().syncWithBackend();
+        const online = await isOnline();
+
+        if (online && !id.startsWith('local-')) {
+          try {
+            await goalService.updateTemplate(id, data);
+
+            const today = getLocalDateString();
+            await get().fetchDailyPlan(today).catch(() => { });
+
+            return;
+          } catch (error: any) {
+            if (!shouldQueueError(error)) {
+              set({ error: error.message });
+              return;
+            }
+          }
+        }
+
+        // Offline fallback
+        set((state) => ({
+          offlineQueue: [
+            ...state.offlineQueue,
+            {
+              id: createOpId(),
+              type: 'UPDATE_GOAL',
+              goalId: id,
+              payload: data,
+              createdAt: new Date().toISOString(),
+              retryCount: 0,
+            },
+          ],
+        }));
       },
 
       removeTemplate: async (id) => {
-        set((state) => ({
-          templates: state.templates.filter(t => t._id !== id),
-          offlineQueue: [...state.offlineQueue, {
-            id: `op-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-            type: 'DELETE_GOAL',
-            goalId: id,
-            createdAt: new Date().toISOString(),
-            retryCount: 0
-          }]
-        }));
+        set((state) => {
+          const nextTemplates = state.templates.filter(t => t._id !== id);
+          const nextPlan = state.currentPlan
+            ? {
+              ...state.currentPlan,
+              goals: state.currentPlan.goals.filter(g => g.goalTemplateId !== id),
+            }
+            : null;
 
-        const today = new Date().toISOString().split('T')[0];
-        await get().fetchDailyPlan(today);
-        get().syncWithBackend();
+          if (nextPlan) {
+            nextPlan.summaryStatus = computeDaySummaryStatus(nextPlan.goals);
+          }
+
+          return {
+            templates: nextTemplates,
+            currentPlan: nextPlan,
+          };
+        });
+
+        const online = await isOnline();
+
+        if (online && !id.startsWith('local-')) {
+          try {
+            await goalService.deleteTemplate(id);
+            return;
+          } catch (error: any) {
+            if (!shouldQueueError(error)) {
+              set({ error: error.message });
+              return;
+            }
+          }
+        }
+
+        // Offline fallback
+        set((state) => ({
+          offlineQueue: [
+            ...state.offlineQueue,
+            {
+              id: createOpId(),
+              type: 'DELETE_GOAL',
+              goalId: id,
+              createdAt: new Date().toISOString(),
+              retryCount: 0,
+            },
+          ],
+        }));
       },
 
       skipGoal: (goalId: string, date: string) => {
@@ -698,7 +864,7 @@ export const useGoalStore = create<GoalState>()(
         const newHistory = get().history.map(h =>
           h.date === date ? { ...h, mood } : h
         );
-        set({ history: newHistory });
+        set({ history: newHistory, lastMoodPromptDate: date });
       },
 
       logProgress: async (goalId: string, date: string, count: number) => {
@@ -746,7 +912,27 @@ export const useGoalStore = create<GoalState>()(
 
         syncWallpaperData(completionScore, newHistory);
 
-        // Offline queue UPSERT logic for completions
+        const online = await isOnline();
+
+        if (online && !goalId.startsWith('local-')) {
+          try {
+            await planService.logProgress({
+              goalTemplateId: goalId,
+              date,
+              completedCount: count,
+              source: 'app',
+            });
+
+            return;
+          } catch (error: any) {
+            if (!shouldQueueError(error)) {
+              set({ error: error.message });
+              return;
+            }
+          }
+        }
+
+        // Offline fallback / local goal fallback
         set((state) => {
           const newQueue = [...state.offlineQueue];
           const existingIdx = newQueue.findIndex(
@@ -754,14 +940,13 @@ export const useGoalStore = create<GoalState>()(
           );
 
           if (existingIdx >= 0) {
-            // Update existing upsert
             newQueue[existingIdx] = {
               ...newQueue[existingIdx],
-              completedCount: count, // use latest count
+              completedCount: count,
             } as Extract<OfflineOperation, { type: 'UPSERT_COMPLETION' }>;
           } else {
             newQueue.push({
-              id: `op-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+              id: createOpId(),
               type: 'UPSERT_COMPLETION',
               goalId,
               date,
@@ -774,8 +959,6 @@ export const useGoalStore = create<GoalState>()(
 
           return { offlineQueue: newQueue };
         });
-
-        get().syncWithBackend();
       },
     }),
     {
@@ -800,6 +983,7 @@ export const useGoalStore = create<GoalState>()(
         offlineQueue: state.offlineQueue,
         customThemes: state.customThemes,
         quotes: state.quotes,
+        lastMoodPromptDate: state.lastMoodPromptDate,
       }),
     }
   )

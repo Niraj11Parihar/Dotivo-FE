@@ -97,6 +97,7 @@ class DotivoWallpaperService : WallpaperService() {
             var quotePosition = "bottom"
             var showText = true
             var showQuote = true
+            var enabled = true
 
             // Parse configuration
             try {
@@ -116,6 +117,7 @@ class DotivoWallpaperService : WallpaperService() {
 
                     val config = json.optJSONObject("config")
                     if (config != null) {
+                        enabled = config.optBoolean("enabled", true)
                         val colorsObj = config.optJSONObject("colors")
                         if (colorsObj != null) {
                             colorWin = parseColorSafe(colorsObj.optString("primary"), colorWin)
@@ -190,91 +192,93 @@ class DotivoWallpaperService : WallpaperService() {
                 canvas.drawRect(0f, 0f, w, h, overlayPaint)
             }
 
-            // Exact React Native Layout Math using DP to PX conversion
-            val density = resources.displayMetrics.density
-            val safePaddingX = 32f * density
-            val safeTop = 160f * density
-            val safeBottom = 120f * density
-            val gap = 6f * density
-            
-            val rows = Math.ceil(30.0 / cols).toInt()
-            val availableWidth = w - safePaddingX * 2f
-            val availableHeight = h - safeTop - safeBottom
-
-            val maxDotByWidth = (availableWidth - gap * (cols - 1)) / cols
-            val maxDotByHeight = (availableHeight - gap * (rows - 1)) / rows
-            val baseDotSize = Math.min(maxDotByWidth, maxDotByHeight)
-
-            var sizeMultiplier = 1.0f
-            if (dotSizeLevel == "small") sizeMultiplier = 0.55f
-            else if (dotSizeLevel == "medium") sizeMultiplier = 0.75f
-            else if (dotSizeLevel == "large") sizeMultiplier = 1.0f
-
-            val dotSize = Math.max(2f * density, baseDotSize * sizeMultiplier)
-
-            val gridW = cols * dotSize + (cols - 1) * gap
-            val gridH = rows * dotSize + (rows - 1) * gap
-            
-            val startX = (w - gridW) / 2f
-            val startY = when (gridPosition) {
-                "top" -> safeTop + (60f * density)
-                "bottom" -> h - safeBottom - gridH - (40f * density)
-                else -> (h - gridH) / 2f
-            }
-
-            for (i in 0 until 30) {
-                val row = i / cols
-                val col = i % cols
-                val left = startX + col * (dotSize + gap)
-                val top  = startY + row * (dotSize + gap)
-                val rect = RectF(left, top, left + dotSize, top + dotSize)
+            if (enabled) {
+                // Exact React Native Layout Math using DP to PX conversion
+                val density = resources.displayMetrics.density
+                val safePaddingX = 32f * density
+                val safeTop = 160f * density
+                val safeBottom = 120f * density
+                val gap = 6f * density
                 
-                val radius = when (dotShape) {
-                    "square" -> 2f * density
-                    "circle" -> dotSize / 2f
-                    else -> dotSize * 0.3f // rounded
+                val rows = Math.ceil(30.0 / cols).toInt()
+                val availableWidth = w - safePaddingX * 2f
+                val availableHeight = h - safeTop - safeBottom
+
+                val maxDotByWidth = (availableWidth - gap * (cols - 1)) / cols
+                val maxDotByHeight = (availableHeight - gap * (rows - 1)) / rows
+                val baseDotSize = Math.min(maxDotByWidth, maxDotByHeight)
+
+                var sizeMultiplier = 1.0f
+                if (dotSizeLevel == "small") sizeMultiplier = 0.55f
+                else if (dotSizeLevel == "medium") sizeMultiplier = 0.75f
+                else if (dotSizeLevel == "large") sizeMultiplier = 1.0f
+
+                val dotSize = Math.max(2f * density, baseDotSize * sizeMultiplier)
+
+                val gridW = cols * dotSize + (cols - 1) * gap
+                val gridH = rows * dotSize + (rows - 1) * gap
+                
+                val startX = (w - gridW) / 2f
+                val startY = when (gridPosition) {
+                    "top" -> safeTop + (60f * density)
+                    "bottom" -> h - safeBottom - gridH - (40f * density)
+                    else -> (h - gridH) / 2f
                 }
 
-                val score = scores.getOrNull(i)
-                dotPaint.color = if (score == null || score <= 0.0) colorEmpty else colorWin
-                
-                val opacity = if (score != null && score > 0.0) {
-                    dotOpacityMin + (score.toFloat() * (dotOpacityMax - dotOpacityMin))
-                } else {
-                    dotOpacityMin
+                for (i in 0 until 30) {
+                    val row = i / cols
+                    val col = i % cols
+                    val left = startX + col * (dotSize + gap)
+                    val top  = startY + row * (dotSize + gap)
+                    val rect = RectF(left, top, left + dotSize, top + dotSize)
+                    
+                    val radius = when (dotShape) {
+                        "square" -> 2f * density
+                        "circle" -> dotSize / 2f
+                        else -> dotSize * 0.3f // rounded
+                    }
+
+                    val score = scores.getOrNull(i)
+                    dotPaint.color = if (score == null || score <= 0.0) colorEmpty else colorWin
+                    
+                    val opacity = if (score != null && score > 0.0) {
+                        dotOpacityMin + (score.toFloat() * (dotOpacityMax - dotOpacityMin))
+                    } else {
+                        dotOpacityMin
+                    }
+                    dotPaint.alpha = (opacity * 255).toInt().coerceIn(0, 255)
+
+                    canvas.drawRoundRect(rect, radius, radius, dotPaint)
                 }
-                dotPaint.alpha = (opacity * 255).toInt().coerceIn(0, 255)
 
-                canvas.drawRoundRect(rect, radius, radius, dotPaint)
-            }
+                // Draw text
+                textPaint.textSize = w * 0.07f
+                val titleY = when (textPosition) {
+                    "top" -> safeTop + (40f * density)
+                    "bottom" -> h - safeBottom
+                    else -> (h - gridH) / 2f - (30f * density)
+                }
+                if (showText) {
+                    canvas.drawText(title, w / 2f, titleY, textPaint)
+                    subtitlePaint.textSize = w * 0.035f
+                    val subtitleY = titleY + (24f * density)
+                    canvas.drawText(subtitle, w / 2f, subtitleY, subtitlePaint)
+                }
 
-            // Draw text
-            textPaint.textSize = w * 0.07f
-            val titleY = when (textPosition) {
-                "top" -> safeTop + (40f * density)
-                "bottom" -> h - safeBottom
-                else -> (h - gridH) / 2f - (30f * density)
-            }
-            if (showText) {
-                canvas.drawText(title, w / 2f, titleY, textPaint)
-                subtitlePaint.textSize = w * 0.035f
-                val subtitleY = titleY + (24f * density)
-                canvas.drawText(subtitle, w / 2f, subtitleY, subtitlePaint)
-            }
-
-            val winCount = scores.count { it >= 1.0 }
-            val quoteY = when (quotePosition) {
-                "top" -> safeTop + gridH + (120f * density)
-                "center" -> (h + gridH) / 2f + (50f * density)
-                else -> h - safeBottom + (60f * density)
-            }
-            if (showQuote) {
-                canvas.drawText(
-                    "$winCount / 30 days won",
-                    w / 2f,
-                    quoteY,
-                    subtitlePaint
-                )
+                val winCount = scores.count { it >= 1.0 }
+                val quoteY = when (quotePosition) {
+                    "top" -> safeTop + gridH + (120f * density)
+                    "center" -> (h + gridH) / 2f + (50f * density)
+                    else -> h - safeBottom + (60f * density)
+                }
+                if (showQuote) {
+                    canvas.drawText(
+                        "$winCount / 30 days won",
+                        w / 2f,
+                        quoteY,
+                        subtitlePaint
+                    )
+                }
             }
         }
     }

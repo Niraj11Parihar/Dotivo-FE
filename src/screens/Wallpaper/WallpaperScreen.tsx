@@ -431,6 +431,22 @@ export default function WallpaperScreen() {
           </Pressable>
         </View>
 
+        {/* Enable Wallpaper Toggle */}
+        <View style={styles.toggleCard}>
+          <View style={styles.toggleTextContainer}>
+            <Text style={styles.toggleTitle}>Enable Overlay</Text>
+            <Text style={styles.toggleDesc}>
+              Show or hide your goals, quote, and text on the wallpaper.
+            </Text>
+          </View>
+          <Switch
+            value={config.enabled}
+            onValueChange={(val) => updateConfig({ enabled: val })}
+            trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
+            thumbColor={Platform.OS === 'android' ? '#fff' : undefined}
+          />
+        </View>
+
         {/* Theme Presets */}
         <Section icon={<Palette color={theme.colors.primary} size={18} />} title="Theme Presets">
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 12 }}>
@@ -914,51 +930,55 @@ function WallpaperContentInner({
         )}
       </View>
 
-      <View style={[innerStyles.absoluteLayer, { top: getGridY() }]}>
-        <View style={[innerStyles.gridCard, { paddingVertical: Math.max(24, previewDotPx * 1.5), paddingHorizontal: Math.max(16, previewDotPx * 1.2) }]}>
-          <View style={[innerStyles.grid, { gap: previewGapPx, width: previewGridWidth }]}>
-            {momentumDots.map((item, i) => {
-              let score = item?.completionScore ?? 0;
-              if (score > 1) score = score / 100;
-              const opacity = score > 0
-                ? config.layout.dotOpacityMin + score * (config.layout.dotOpacityMax - config.layout.dotOpacityMin)
-                : config.layout.dotOpacityMin;
-              return (
-                <View
-                  key={i}
-                  style={[
-                    {
-                      width: previewDotPx,
-                      height: previewDotPx,
-                      borderRadius: previewBorderRadius,
-                      backgroundColor: score > 0 ? config.colors.primary : config.colors.empty,
-                      opacity: opacity,
-                    }
-                  ]}
-                />
-              );
-            })}
+      {config.enabled && (
+        <>
+          <View style={[innerStyles.absoluteLayer, { top: getGridY() }]}>
+            <View style={[innerStyles.gridCard, { paddingVertical: Math.max(24, previewDotPx * 1.5), paddingHorizontal: Math.max(16, previewDotPx * 1.2) }]}>
+              <View style={[innerStyles.grid, { gap: previewGapPx, width: previewGridWidth }]}>
+                {momentumDots.map((item, i) => {
+                  let score = item?.completionScore ?? 0;
+                  if (score > 1) score = score / 100;
+                  const opacity = score > 0
+                    ? config.layout.dotOpacityMin + score * (config.layout.dotOpacityMax - config.layout.dotOpacityMin)
+                    : config.layout.dotOpacityMin;
+                  return (
+                    <View
+                      key={i}
+                      style={[
+                        {
+                          width: previewDotPx,
+                          height: previewDotPx,
+                          borderRadius: previewBorderRadius,
+                          backgroundColor: score > 0 ? config.colors.primary : config.colors.empty,
+                          opacity: opacity,
+                        }
+                      ]}
+                    />
+                  );
+                })}
+              </View>
+            </View>
           </View>
-        </View>
-      </View>
-      {config.text.showText && (
-        <View style={[innerStyles.absoluteLayer, { top: getTextY() }]}>
-          <Text allowFontScaling={false} adjustsFontSizeToFit={true} style={[innerStyles.titleText, { color: config.text.titleColor }]} numberOfLines={1}>
-            {config.text.title}
-          </Text>
-          <Text allowFontScaling={false} adjustsFontSizeToFit={true} style={[innerStyles.subtitleText, { color: config.text.subtitleColor }]} numberOfLines={1}>
-            {config.text.subtitle}
-          </Text>
-        </View>
-      )}
+          {config.text.showText && (
+            <View style={[innerStyles.absoluteLayer, { top: getTextY() }]}>
+              <Text allowFontScaling={false} adjustsFontSizeToFit={true} style={[innerStyles.titleText, { color: config.text.titleColor }]} numberOfLines={1}>
+                {config.text.title}
+              </Text>
+              <Text allowFontScaling={false} adjustsFontSizeToFit={true} style={[innerStyles.subtitleText, { color: config.text.subtitleColor }]} numberOfLines={1}>
+                {config.text.subtitle}
+              </Text>
+            </View>
+          )}
 
-      {config.text.showQuote && config.text.quoteText ? (
-        <View style={[innerStyles.absoluteLayer, { top: getQuoteY() }]}>
-          <Text allowFontScaling={false} adjustsFontSizeToFit={true} style={[innerStyles.quoteText, { color: config.text.subtitleColor }]} numberOfLines={1}>
-            "{config.text.quoteText}"
-          </Text>
-        </View>
-      ) : null}
+          {config.text.showQuote && config.text.quoteText ? (
+            <View style={[innerStyles.absoluteLayer, { top: getQuoteY() }]}>
+              <Text allowFontScaling={false} adjustsFontSizeToFit={true} style={[innerStyles.quoteText, { color: config.text.subtitleColor }]} numberOfLines={1}>
+                "{config.text.quoteText}"
+              </Text>
+            </View>
+          ) : null}
+        </>
+      )}
     </View>
   );
 }
@@ -1264,4 +1284,30 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.border,
   },
   pickerCloseBtnText: { color: theme.colors.text, fontWeight: '600' },
+  toggleCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: theme.colors.card,
+    borderRadius: theme.radii.l,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    marginBottom: 20,
+  },
+  toggleTextContainer: {
+    flex: 1,
+    marginRight: 16,
+  },
+  toggleTitle: {
+    color: theme.colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  toggleDesc: {
+    color: theme.colors.textMuted,
+    fontSize: 12,
+    lineHeight: 16,
+  },
 });

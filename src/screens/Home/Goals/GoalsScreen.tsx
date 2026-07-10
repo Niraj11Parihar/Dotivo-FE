@@ -11,7 +11,7 @@ import {
   View,
   Modal,
 } from 'react-native';
-import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
+import { ScreenWrapper, ConfirmationModal } from '../../../components/common';
 import { theme } from '../../../config/constants/theme';
 import { useGoalStore, GoalTemplate } from '../../../store/slices/goalStore';
 import CreateGoalModal from '../../../components/modals/CreateGoalModal';
@@ -43,20 +43,24 @@ export default function GoalsScreen() {
   const { templates, fetchTemplates, isLoading, removeTemplate } = useGoalStore();
   const router = useRouter();
   const [editingTemplate, setEditingTemplate] = useState<GoalTemplate | null>(null);
+  const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
+  const [goalToDelete, setGoalToDelete] = useState<GoalTemplate | null>(null);
 
   useEffect(() => {
-    fetchTemplates();
+    const init = async () => {
+      await useGoalStore.getState().syncWithBackend();
+
+      const state = useGoalStore.getState();
+      if (state.offlineQueue.length === 0) {
+        await fetchTemplates();
+      }
+    };
+    init();
   }, []);
 
   const handleDelete = (item: GoalTemplate) => {
-    Alert.alert('Remove Goal', `Remove "${item.title}" from your goals?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: () => removeTemplate(item._id),
-      },
-    ]);
+    setGoalToDelete(item);
+    setDeleteConfirmVisible(true);
   };
 
   const handleMoreOptions = (item: GoalTemplate) => {
@@ -75,7 +79,7 @@ export default function GoalsScreen() {
       <View style={[styles.accentBar, { backgroundColor: item.color }]} />
       <View style={styles.goalInfo}>
         <View style={styles.goalTitleRow}>
-          <Text style={styles.goalEmoji}>{getGoalEmoji(item.title)}</Text>
+          <Text style={styles.goalEmoji}>{item.icon && item.icon !== 'circle' ? item.icon : getGoalEmoji(item.title)}</Text>
           <Text style={styles.goalTitle} numberOfLines={1}>{item.title}</Text>
         </View>
         <View style={styles.goalMeta}>
@@ -191,6 +195,26 @@ export default function GoalsScreen() {
           />
         )}
       </Modal>
+
+      <ConfirmationModal
+        visible={deleteConfirmVisible}
+        title="Remove Goal"
+        message={goalToDelete ? `Remove "${goalToDelete.title}" from your goals?` : ''}
+        confirmText="Remove"
+        cancelText="Cancel"
+        isDestructive
+        onConfirm={() => {
+          if (goalToDelete) {
+            removeTemplate(goalToDelete._id);
+            setGoalToDelete(null);
+          }
+          setDeleteConfirmVisible(false);
+        }}
+        onCancel={() => {
+          setGoalToDelete(null);
+          setDeleteConfirmVisible(false);
+        }}
+      />
     </ScreenWrapper>
   );
 }

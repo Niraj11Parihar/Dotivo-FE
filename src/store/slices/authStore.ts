@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
-import { authService, userService } from '../../config/restClient';
+import { authService, userService, setUnauthorizedCallback } from '../../config/restClient';
+import { useGoalStore } from './goalStore';
 
 interface User {
   _id: string;
@@ -64,12 +65,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   logout: async () => {
     try { await authService.logout(); } catch (e) {}
     await AsyncStorage.removeItem('is_guest');
+    useGoalStore.getState().clearStore();
     set({ user: null, token: null, isAuthenticated: false, isGuest: false });
   },
 
   deleteAccount: async () => {
     try { await authService.logout(); } catch (e) {}
     await AsyncStorage.removeItem('is_guest');
+    useGoalStore.getState().clearStore();
     set({ user: null, token: null, isAuthenticated: false, isGuest: false });
   },
 
@@ -113,3 +116,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   }
 }));
+
+// Subscribe to 401 Unauthorized responses to immediately clear auth state in Zustand
+setUnauthorizedCallback(async () => {
+  await AsyncStorage.removeItem('is_guest');
+  useGoalStore.getState().clearStore();
+  useAuthStore.setState({ user: null, token: null, isAuthenticated: false, isGuest: false });
+});

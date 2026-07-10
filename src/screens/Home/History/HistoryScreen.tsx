@@ -7,10 +7,24 @@ import { Card } from '../../../components/common/Card';
 import { ScreenWrapper } from '../../../components/common/ScreenWrapper';
 import { theme } from '../../../config/constants/theme';
 import { useGoalStore } from '../../../store/slices/goalStore';
+import { parseLocalDate } from '../../../utils';
 import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 
 const DAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function getGoalEmoji(title: string) {
+  const lower = title.toLowerCase();
+  if (lower.includes('gym') || lower.includes('workout') || lower.includes('exercise')) return '🏋️';
+  if (lower.includes('water') || lower.includes('drink')) return '💧';
+  if (lower.includes('read') || lower.includes('book')) return '📚';
+  if (lower.includes('meditat') || lower.includes('mind')) return '🧘';
+  if (lower.includes('code') || lower.includes('dev') || lower.includes('program')) return '💻';
+  if (lower.includes('sleep') || lower.includes('bed')) return '🌙';
+  if (lower.includes('walk') || lower.includes('step') || lower.includes('run')) return '🏃';
+  if (lower.includes('study') || lower.includes('learn')) return '📖';
+  return '🎯';
+}
 
 function interpolateColor(score: number): string {
   const t = Math.max(0, Math.min(1, score));
@@ -58,18 +72,32 @@ export default function HistoryScreen() {
     history, fetchHistory, isLoading,
     currentStreak, bestStreak, greenDaysThisMonth,
     weeklyStats, badges, historyRange, setHistoryRange,
+    templates,
   } = useGoalStore();
 
   const shareRef = useRef<View>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
-    fetchHistory(historyRange);
-  }, []);
+    const init = async () => {
+      await useGoalStore.getState().syncWithBackend();
+
+      const state = useGoalStore.getState();
+      if (state.offlineQueue.length === 0) {
+        await fetchHistory(historyRange);
+      }
+    };
+    init();
+  }, [fetchHistory, historyRange]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchHistory(historyRange);
+    await useGoalStore.getState().syncWithBackend();
+
+    const state = useGoalStore.getState();
+    if (state.offlineQueue.length === 0) {
+      await fetchHistory(historyRange);
+    }
     setRefreshing(false);
   }, [fetchHistory, historyRange]);
 
@@ -317,14 +345,17 @@ export default function HistoryScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Daily Log</Text>
           {history.map((day, idx) => {
-            const completedGoals = day.goals?.filter((g: any) => g.completedCount >= g.targetCount) || [];
+            const activeTemplateIds = new Set(templates.map(t => t._id));
+            const completedGoals = day.goals?.filter((g: any) => 
+              g.completedCount >= g.targetCount && activeTemplateIds.has(g.goalTemplateId)
+            ) || [];
             if (completedGoals.length === 0 && day.status === 'grey' && idx !== 0) return null;
             
             return (
               <View key={idx} style={styles.dayLogCard}>
                 <View style={styles.dayLogHeader}>
                   <Text style={styles.dayLogDate}>
-                    {new Date(day.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+                    {parseLocalDate(day.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                   </Text>
                   <View style={[styles.dot, { width: 12, height: 12, borderRadius: 6, backgroundColor: day.status === 'green' ? theme.colors.primary : day.status === 'partial' ? interpolateColor(0.5) : theme.colors.border }]} />
                 </View>
@@ -332,7 +363,7 @@ export default function HistoryScreen() {
                   <View style={styles.dayLogGoals}>
                     {completedGoals.map((g: any, gIdx: number) => (
                       <View key={gIdx} style={styles.dayLogGoalItem}>
-                        <Text style={styles.dayLogGoalIcon}>{g.icon || '🎯'}</Text>
+                        <Text style={styles.dayLogGoalIcon}>{g.icon && g.icon !== 'circle' ? g.icon : getGoalEmoji(g.title)}</Text>
                         <Text style={styles.dayLogGoalTitle}>{g.title}</Text>
                       </View>
                     ))}
