@@ -19,7 +19,7 @@ export const ScreenWrapper: React.FC<ScreenWrapperProps> = ({ children, style })
         style
       ]}
     >
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       {children}
     </View>
   );

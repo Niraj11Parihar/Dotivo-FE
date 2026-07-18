@@ -1,32 +1,32 @@
 export const theme = {
   colors: {
-    background: '#050816',      // Deep futuristic background
-    backgroundAlt: '#080C1E',   // Slightly lighter for contrast
-    card: '#101827',            // Surface card
-    cardElevated: '#162033',    // Elevated card
-    text: '#F8FAFC',            // Text white
-    textMuted: '#94A3B8',       // Muted text
-    textFaint: '#475569',       // Faint text
-    primary: '#19D994',         // Primary emerald
-    primaryLight: '#35F2B2',    // Glow emerald
-    primaryMuted: 'rgba(25, 217, 148, 0.1)',
-    primaryBorder: 'rgba(25, 217, 148, 0.3)',
+    background: '#F8FAFC',      // Off White background
+    backgroundAlt: '#F1F5F9',   // Slate 100 for contrast
+    card: '#FFFFFF',            // White surface
+    cardElevated: '#FFFFFF',    // White surface elevated
+    text: '#0F172A',            // Slate 900 primary text
+    textMuted: '#64748B',       // Slate 500 secondary text
+    textFaint: '#94A3B8',       // Slate 400 faint text
+    primary: '#4F46E5',         // Indigo primary
+    primaryLight: '#818CF8',    // Indigo light
+    primaryMuted: 'rgba(79, 70, 229, 0.08)',
+    primaryBorder: 'rgba(79, 70, 229, 0.2)',
     accent: '#8B5CF6',          // Accent purple
     accentLight: '#A78BFA',
-    secondary: '#38BDF8',       // Secondary cyan
-    warning: '#FACC15',         // Reward gold
-    warningMuted: 'rgba(250, 204, 21, 0.1)',
-    error: '#F87171',           // Danger
-    errorMuted: 'rgba(248, 113, 113, 0.1)',
-    border: '#263653',          // Border
-    borderLight: '#334155',     
-    separator: '#1E293B',       
-    overlay: 'rgba(0,0,0,0.65)',
+    secondary: '#38BDF8',       // Sky Blue secondary
+    warning: '#F59E0B',         // Amber warning
+    warningMuted: 'rgba(245, 158, 11, 0.08)',
+    error: '#EF4444',           // Rose error/danger
+    errorMuted: 'rgba(239, 68, 68, 0.08)',
+    border: '#F1F5F9',          // Slate 100 border (extremely soft)
+    borderLight: '#F8FAFC',     // Slate 50 border (nearly invisible)
+    separator: '#F1F5F9',       // Slate 100 separator
+    overlay: 'rgba(15, 23, 42, 0.4)', // Muted dark overlay
     // Status colors
-    green: '#19D994',
-    partial: '#FACC15',
-    grey: '#263653',
-    skipped: '#475569',
+    green: '#10B981',           // Emerald success
+    partial: '#F59E0B',         // Amber warning
+    grey: '#E2E8F0',            // Slate 200 incomplete
+    skipped: '#64748B',         // Slate 500 skipped
   },
   spacing: {
     xs: 4,

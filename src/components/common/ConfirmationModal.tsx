@@ -131,7 +131,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.error,
   },
   confirmBtnText: {
-    color: '#050816',
+    color: '#FFF',
     fontSize: 15,
     fontWeight: '800',
   },

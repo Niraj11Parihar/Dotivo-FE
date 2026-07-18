@@ -13,18 +13,7 @@ import * as Sharing from 'expo-sharing';
 
 const DAY_NAMES_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-function getGoalEmoji(title: string) {
-  const lower = title.toLowerCase();
-  if (lower.includes('gym') || lower.includes('workout') || lower.includes('exercise')) return '🏋️';
-  if (lower.includes('water') || lower.includes('drink')) return '💧';
-  if (lower.includes('read') || lower.includes('book')) return '📚';
-  if (lower.includes('meditat') || lower.includes('mind')) return '🧘';
-  if (lower.includes('code') || lower.includes('dev') || lower.includes('program')) return '💻';
-  if (lower.includes('sleep') || lower.includes('bed')) return '🌙';
-  if (lower.includes('walk') || lower.includes('step') || lower.includes('run')) return '🏃';
-  if (lower.includes('study') || lower.includes('learn')) return '📖';
-  return '🎯';
-}
+
 
 function interpolateColor(score: number): string {
   const t = Math.max(0, Math.min(1, score));
@@ -80,26 +69,19 @@ export default function HistoryScreen() {
 
   useEffect(() => {
     const init = async () => {
+      // Sync any queued ops first, then always fetch fresh history
       await useGoalStore.getState().syncWithBackend();
-
-      const state = useGoalStore.getState();
-      if (state.offlineQueue.length === 0) {
-        await fetchHistory(historyRange);
-      }
+      await fetchHistory(historyRange);
     };
     init();
-  }, [fetchHistory, historyRange]);
+  }, []);  // run once on mount; historyRange changes are handled by setHistoryRange
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await useGoalStore.getState().syncWithBackend();
-
-    const state = useGoalStore.getState();
-    if (state.offlineQueue.length === 0) {
-      await fetchHistory(historyRange);
-    }
+    await useGoalStore.getState().fetchHistory(historyRange);
     setRefreshing(false);
-  }, [fetchHistory, historyRange]);
+  }, [historyRange]);
 
   const greenDays = history.filter((d) => d.status === 'green').length;
 
@@ -363,7 +345,6 @@ export default function HistoryScreen() {
                   <View style={styles.dayLogGoals}>
                     {completedGoals.map((g: any, gIdx: number) => (
                       <View key={gIdx} style={styles.dayLogGoalItem}>
-                        <Text style={styles.dayLogGoalIcon}>{g.icon && g.icon !== 'circle' ? g.icon : getGoalEmoji(g.title)}</Text>
                         <Text style={styles.dayLogGoalTitle}>{g.title}</Text>
                       </View>
                     ))}

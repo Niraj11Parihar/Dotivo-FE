@@ -73,7 +73,7 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
           targetCount: preset.targetCount,
           isDailyMinimum: preset.isDailyMinimum,
           isTop3Default: preset.isDailyMinimum,
-          color: preset.color,
+          color: theme.colors.primary,
           icon: 'circle',
           frequencyType: preset.frequencyType,
           selectedDays: preset.selectedDays ?? [],
@@ -94,7 +94,7 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       {/* Progress bar */}
       <View style={styles.progressTrack}>
         <Animated.View
@@ -161,11 +161,11 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
               return (
                 <TouchableOpacity
                   key={i}
-                  style={[styles.presetCard, isSelected && { borderColor: preset.color, backgroundColor: preset.color + '12' }]}
+                  style={[styles.presetCard, isSelected && { borderColor: theme.colors.primary, backgroundColor: theme.colors.primaryMuted }]}
                   onPress={() => togglePreset(i)}
                   activeOpacity={0.75}
                 >
-                  <View style={[styles.presetDot, { backgroundColor: preset.color }]} />
+                  <View style={[styles.presetDot, { backgroundColor: theme.colors.primary }]} />
                   <View style={styles.presetInfo}>
                     <Text style={styles.presetTitle}>{preset.title}</Text>
                     <Text style={styles.presetMeta}>
@@ -174,7 +174,7 @@ export default function OnboardingScreen({ onComplete }: OnboardingProps) {
                         : preset.frequencyType}
                     </Text>
                   </View>
-                  <View style={[styles.checkCircle, isSelected && { backgroundColor: preset.color, borderColor: preset.color }]}>
+                  <View style={[styles.checkCircle, isSelected && { backgroundColor: theme.colors.primary, borderColor: theme.colors.primary }]}>
                     {isSelected && <Check color="#fff" size={13} />}
                   </View>
                 </TouchableOpacity>

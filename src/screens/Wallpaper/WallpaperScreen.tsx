@@ -427,7 +427,7 @@ export default function WallpaperScreen() {
             onPress={handleExportImage}
           >
             <Download color={theme.colors.text} size={18} />
-            <Text style={styles.secondaryActionText}>Save Image</Text>
+            <Text style={styles.secondaryActionText}>Save</Text>
           </Pressable>
         </View>
 

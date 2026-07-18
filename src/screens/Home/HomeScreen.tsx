@@ -1,7 +1,8 @@
-import { CheckCircle2Icon as CheckCircle2, CircleIcon as Circle, PlusCircleIcon as PlusCircle, SkipForwardIcon as SkipForward, QuoteIcon as Quote } from '../../svg';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle2Icon as CheckCircle2, CircleIcon as Circle, PlusCircleIcon as PlusCircle, SkipForwardIcon as SkipForward, QuoteIcon as Quote, Trash2Icon } from '../../svg';
+import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   Animated,
+  AppState,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,26 +17,49 @@ import { ScreenWrapper, ConfirmationModal } from '../../components/common';
 import { theme } from '../../config/constants/theme';
 import { DayPlanGoal, useGoalStore } from '../../store/slices/goalStore';
 import { useAuthStore } from '../../store/slices/authStore';
-import { useRouter } from 'expo-router';
-import { getLocalDateString } from '../../utils';
+import { useRouter, useFocusEffect } from 'expo-router';
+import { getLocalDateString, getWallpaperPayload } from '../../utils';
 import MoodCheckInModal from '../../components/modals/MoodCheckInModal';
 import CountInputModal from '../../components/modals/CountInputModal';
 import { getDailyQuote } from '../../config/constants/quotes';
 import Svg, { Circle as SvgCircle } from 'react-native-svg';
 
-// ─── Helpers ────────────────────────────────────────────────────────
 
-function getGoalEmoji(title: string) {
-  const lower = title.toLowerCase();
-  if (lower.includes('gym') || lower.includes('workout') || lower.includes('exercise')) return '🏋️';
-  if (lower.includes('water') || lower.includes('drink')) return '💧';
-  if (lower.includes('read') || lower.includes('book')) return '📚';
-  if (lower.includes('meditat') || lower.includes('mind')) return '🧘';
-  if (lower.includes('code') || lower.includes('dev') || lower.includes('program')) return '💻';
-  if (lower.includes('sleep') || lower.includes('bed')) return '🌙';
-  if (lower.includes('walk') || lower.includes('step') || lower.includes('run')) return '🏃';
-  if (lower.includes('study') || lower.includes('learn')) return '📖';
-  return '🎯';
+function getOpaqueBlend(hex: string, alpha: number, bgHex: string = '#FFFFFF'): string {
+  const cleanHex = hex.replace('#', '').trim();
+  let r = 0, g = 0, b = 0;
+  if (cleanHex.length === 3) {
+    r = parseInt(cleanHex[0] + cleanHex[0], 16);
+    g = parseInt(cleanHex[1] + cleanHex[1], 16);
+    b = parseInt(cleanHex[2] + cleanHex[2], 16);
+  } else {
+    r = parseInt(cleanHex.substring(0, 2), 16);
+    g = parseInt(cleanHex.substring(2, 4), 16);
+    b = parseInt(cleanHex.substring(4, 6), 16);
+  }
+
+  const cleanBg = bgHex.replace('#', '').trim();
+  let bgR = 255, bgG = 255, bgB = 255;
+  if (cleanBg.length === 3) {
+    bgR = parseInt(cleanBg[0] + cleanBg[0], 16);
+    bgG = parseInt(cleanBg[1] + cleanBg[1], 16);
+    bgB = parseInt(cleanBg[2] + cleanBg[2], 16);
+  } else {
+    bgR = parseInt(cleanBg.substring(0, 2), 16);
+    bgG = parseInt(cleanBg.substring(2, 4), 16);
+    bgB = parseInt(cleanBg.substring(4, 6), 16);
+  }
+
+  const blendedR = Math.round(r * alpha + bgR * (1 - alpha));
+  const blendedG = Math.round(g * alpha + bgG * (1 - alpha));
+  const blendedB = Math.round(b * alpha + bgB * (1 - alpha));
+
+  const toHex = (num: number) => {
+    const str = Math.max(0, Math.min(255, num)).toString(16);
+    return str.length === 1 ? '0' + str : str;
+  };
+
+  return `#${toHex(blendedR)}${toHex(blendedG)}${toHex(blendedB)}`.toUpperCase();
 }
 
 const AnimatedCircle = Animated.createAnimatedComponent(SvgCircle);
@@ -100,11 +124,13 @@ function GoalItem({
   onToggle,
   onLongPress,
   onSkip,
+  activeColor,
 }: {
   goal: DayPlanGoal;
   onToggle: (g: DayPlanGoal) => void;
   onLongPress: (g: DayPlanGoal) => void;
   onSkip: (g: DayPlanGoal) => void;
+  activeColor: string;
 }) {
   const isCompleted = goal.status === 'green';
   const isPartial = goal.status === 'partial';
@@ -122,17 +148,24 @@ function GoalItem({
   }, [progress]);
 
   const barColor = isCompleted
-    ? goal.color
+    ? activeColor
     : isPartial
       ? theme.colors.warning
       : theme.colors.border;
+
+  const partialBg = getOpaqueBlend(theme.colors.warning, 0.08, theme.colors.cardElevated);
+  const partialBorder = getOpaqueBlend(theme.colors.warning, 0.31, partialBg);
+  const completedBorder = getOpaqueBlend(activeColor, 0.3, theme.colors.cardElevated);
 
   return (
     <TouchableOpacity
       style={[
         styles.goalItem,
-        isCompleted && { borderColor: goal.color + '50', backgroundColor: goal.color + '10' },
-        isPartial && styles.goalItemPartial,
+        isCompleted && { borderColor: completedBorder },
+        isPartial && {
+          backgroundColor: partialBg,
+          borderColor: partialBorder,
+        },
         isSkipped && styles.goalItemSkipped,
       ]}
       onPress={() => !isSkipped && onToggle(goal)}
@@ -142,7 +175,6 @@ function GoalItem({
     >
       <View style={styles.goalBody}>
         <View style={styles.goalHeader}>
-          <Text style={styles.goalEmoji}>{goal.icon && goal.icon !== 'circle' ? goal.icon : getGoalEmoji(goal.title)}</Text>
           <Text
             style={[
               styles.goalTitle,
@@ -184,12 +216,12 @@ function GoalItem({
       <View style={styles.goalRight}>
         {!isSkipped && (
           <TouchableOpacity
-            style={[styles.goalCheck, isCompleted && { backgroundColor: goal.color, borderColor: goal.color }]}
+            style={[styles.goalCheck, isCompleted && { backgroundColor: activeColor, borderColor: activeColor }]}
             onPress={() => onToggle(goal)}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             {isCompleted ? (
-              <CheckCircle2 color="#000" size={24} strokeWidth={3} />
+              <CheckCircle2 color="#FFF" size={24} strokeWidth={3} />
             ) : (
               <Circle color={isPartial ? theme.colors.warning : theme.colors.borderLight} size={28} strokeWidth={2} />
             )}
@@ -204,14 +236,80 @@ function GoalItem({
 
 export default function TodayScreen() {
   const {
-    currentPlan, history, fetchDailyPlan, fetchHistory, fetchTemplates, fetchQuotes, quotes,
+    currentPlan, history, fetchDailyPlan, fetchHistory, quotes,
     logProgress, skipGoal, logMood, currentStreak, lastMoodPromptDate, removeTemplate,
   } = useGoalStore();
   const { isAuthenticated, user } = useAuthStore();
   const router = useRouter();
-  const [date] = useState(new Date());
-  const today = getLocalDateString(date);
-  const dailyQuote = quotes.length > 0 ? quotes[date.getDate() % quotes.length] : "";
+
+  // Dynamic color loaded from the user's selected live wallpaper config
+  const [activeColor, setActiveColor] = useState(theme.colors.primary);
+
+  useFocusEffect(
+    useCallback(() => {
+      getWallpaperPayload().then(payload => {
+        if (payload?.config?.colors?.primary) {
+          setActiveColor(payload.config.colors.primary);
+        }
+      });
+    }, [])
+  );
+
+  // Reactive today: updates when the day changes (foreground resume or midnight timer)
+  const [today, setToday] = useState(() => getLocalDateString());
+  const appStateRef = useRef(AppState.currentState);
+  // Store today in a ref so the effect closure always reads the latest value
+  // without needing to re-register listeners on every date change.
+  const todayRef = useRef(today);
+  useEffect(() => { todayRef.current = today; }, [today]);
+
+  useEffect(() => {
+    const checkAndUpdateDate = () => {
+      const current = getLocalDateString();
+      if (current !== todayRef.current) {
+        console.log(`[HomeScreen] Day changed to ${current}. Refreshing plan.`);
+        todayRef.current = current;
+        setToday(current);
+        // Fetch new day's plan (offline → fallback plan, online → server plan)
+        useGoalStore.getState().fetchDailyPlan(current).catch(() => {});
+        useGoalStore.getState().fetchHistory().catch(() => {});
+      }
+    };
+
+    // Check on every foreground resume
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (appStateRef.current.match(/inactive|background/) && nextState === 'active') {
+        checkAndUpdateDate();
+      }
+      appStateRef.current = nextState;
+    });
+
+    // Schedule a check at midnight so the day updates while app is open overnight.
+    // Uses a stable ref so clearTimeout always cancels the right timer.
+    const midnightTimerRef = { current: 0 as ReturnType<typeof setTimeout> };
+    const scheduleMidnightCheck = () => {
+      const now = new Date();
+      const msUntilMidnight =
+        new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime() + 500;
+      midnightTimerRef.current = setTimeout(() => {
+        checkAndUpdateDate();
+        scheduleMidnightCheck(); // reschedule for the next midnight
+      }, msUntilMidnight);
+    };
+    scheduleMidnightCheck();
+
+    return () => {
+      appStateSub.remove();
+      clearTimeout(midnightTimerRef.current);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // intentionally empty — listeners are registered once, today is read via todayRef
+
+  const dailyQuote = useMemo(() => {
+    if (quotes.length === 0) return '';
+    const dayOfMonth = parseInt(today.slice(-2), 10);
+    return quotes[dayOfMonth % quotes.length];
+  }, [quotes, today]);
 
   const [moodVisible, setMoodVisible] = useState(false);
   const [countModal, setCountModal] = useState<DayPlanGoal | null>(null);
@@ -225,17 +323,14 @@ export default function TodayScreen() {
   const onRefresh = useCallback(async () => {
     if (!isAuthenticated) return;
     setRefreshing(true);
-    await useGoalStore.getState().syncWithBackend();
-    await fetchQuotes();
-
-    const state = useGoalStore.getState();
-    if (state.offlineQueue.length === 0) {
-      await fetchTemplates();
-      await fetchDailyPlan(today);
-      await fetchHistory(30);
-    }
+    const store = useGoalStore.getState();
+    await store.syncWithBackend();
+    await store.fetchQuotes().catch(() => {});
+    await store.fetchTemplates().catch(() => {});
+    await store.fetchDailyPlan(today).catch(() => {});
+    await store.fetchHistory().catch(() => {});
     setRefreshing(false);
-  }, [isAuthenticated, today, fetchTemplates, fetchQuotes, fetchDailyPlan, fetchHistory]);
+  }, [isAuthenticated, today]);
 
   // Pulse animation for today's dot
   const pulseAnim = useRef(new Animated.Value(1)).current;
@@ -248,22 +343,15 @@ export default function TodayScreen() {
     ).start();
   }, []);
 
+  // The heavy lifting (sync + full refresh) is done by _layout.tsx.
+  // HomeScreen only needs a lightweight initial data load if plan is missing.
   useEffect(() => {
     if (!isAuthenticated) return;
-
-    const init = async () => {
-      await useGoalStore.getState().syncWithBackend();
-      await fetchQuotes();
-
-      const state = useGoalStore.getState();
-      if (state.offlineQueue.length === 0) {
-        await fetchTemplates();
-        await fetchDailyPlan(today);
-        await fetchHistory();
-      }
-    };
-
-    init();
+    // If there's no plan or plan is for a different day, fetch immediately
+    const state = useGoalStore.getState();
+    if (!state.currentPlan || state.currentPlan.date !== today) {
+      fetchDailyPlan(today).catch(() => {});
+    }
   }, [today, isAuthenticated]);
 
   const goals = currentPlan?.goals ?? [];
@@ -386,7 +474,7 @@ export default function TodayScreen() {
 
         {/* ── Hero Momentum Card ── */}
         <View style={styles.heroCard}>
-          <CircularProgress progress={completionRatio} color={theme.colors.primaryLight} />
+          <CircularProgress progress={completionRatio} color={activeColor} />
           <View style={styles.heroTextContainer}>
             <Text style={styles.heroTitle}>Today's Momentum</Text>
             <Text style={styles.heroProgressText}>{completedToday}/{totalActive}</Text>
@@ -396,7 +484,7 @@ export default function TodayScreen() {
 
         {/* ── Daily Quote ── */}
         <View style={styles.quoteCard}>
-          <Quote color={theme.colors.primaryLight} size={20} style={{ opacity: 0.6 }} />
+          <Quote color={activeColor} size={20} style={{ opacity: 0.6 }} />
           <Text style={styles.quoteText}>{dailyQuote}</Text>
         </View>
 
@@ -415,7 +503,7 @@ export default function TodayScreen() {
                     style={[
                       styles.dot,
                       score > 0 && {
-                        backgroundColor: theme.colors.primaryLight,
+                        backgroundColor: activeColor,
                         opacity,
                       },
                       isToday && [styles.dotToday, { opacity: pulseAnim }],
@@ -436,7 +524,7 @@ export default function TodayScreen() {
                 onPress={() => router.push('/modal' as any)}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               >
-                <PlusCircle color={theme.colors.primaryLight} size={24} />
+                <PlusCircle color={activeColor} size={24} />
               </Pressable>
             )}
           </View>
@@ -475,9 +563,9 @@ export default function TodayScreen() {
                       onPress={() => handleDeleteGoal(goal, swipeable)}
                       activeOpacity={0.8}
                     >
-                      <Animated.Text style={[styles.deleteActionText, { transform: [{ scale }] }]}>
-                        🗑️
-                      </Animated.Text>
+                      <Animated.View style={{ transform: [{ scale }] }}>
+                        <Trash2Icon color={theme.colors.error} size={24} />
+                      </Animated.View>
                     </TouchableOpacity>
                   </Animated.View>
                 );
@@ -502,6 +590,7 @@ export default function TodayScreen() {
                       onToggle={handleToggle}
                       onLongPress={handleLongPress}
                       onSkip={handleSkip}
+                      activeColor={activeColor}
                     />
                   </Swipeable>
                 </View>
@@ -713,15 +802,16 @@ const styles = StyleSheet.create({
   goalItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: theme.colors.card,
-    borderRadius: 20,
+    backgroundColor: theme.colors.cardElevated,
+    borderRadius: 24,
     borderWidth: 1,
     borderColor: theme.colors.border,
     padding: 16,
-  },
-  goalItemPartial: {
-    borderColor: theme.colors.warning + '50',
-    backgroundColor: theme.colors.warningMuted,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
+    elevation: 3,
   },
   goalItemSkipped: {
     borderColor: theme.colors.border,
@@ -755,13 +845,13 @@ const styles = StyleSheet.create({
   goalFooter: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
+    marginTop: 4,
   },
   goalMeta: {
     color: theme.colors.textMuted,
     fontSize: 12,
     fontWeight: '600',
-    width: 40,
   },
   skippedMeta: {
     color: theme.colors.textFaint,
@@ -784,8 +874,8 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    borderWidth: 2,
-    borderColor: theme.colors.borderLight,
+    borderWidth: 1.5,
+    borderColor: theme.colors.textFaint,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'transparent',
@@ -807,13 +897,13 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   swipeContainer: {
-    borderRadius: 20,
+    borderRadius: 24,
     overflow: 'hidden',
     marginBottom: 12,
-    backgroundColor: theme.colors.error,
+    backgroundColor: theme.colors.background,
   },
   deleteAction: {
-    backgroundColor: theme.colors.error,
+    backgroundColor: theme.colors.backgroundAlt,
     justifyContent: 'center',
     alignItems: 'center',
     width: 80,

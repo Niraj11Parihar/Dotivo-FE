@@ -17,12 +17,6 @@ import { useGoalStore } from '../../store/slices/goalStore';
 import { GOAL_TEMPLATES, GOAL_CATEGORIES, GoalPreset } from '../../config/constants/goalTemplates';
 import { CheckIcon as Check, ChevronLeftIcon as ChevronLeft, ClockIcon as Clock, XIcon as X } from '../../svg';
 
-const PALETTE = [
-  '#10B981', '#34D399', '#3B82F6', '#6366F1', '#8B5CF6',
-  '#EC4899', '#F59E0B', '#EF4444', '#F97316', '#14B8A6',
-  '#D4AF37', '#38BDF8',
-];
-
 const DAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -41,29 +35,9 @@ interface CreateGoalModalProps {
   };
 }
 
-const EMOJIS = [
-  '🎯', '🏋️', '🧘', '🏃', '🚴', '💧', '🥗', '🍎', '💤', '🌙',
-  '📚', '📖', '💻', '🎨', '🎸', '🌱', '☀️', '🧼', '🧹', '💼',
-  '💰', '🤝', '❤️', '🧠', '✨'
-];
-
-function getGoalEmoji(title: string) {
-  const lower = title.toLowerCase();
-  if (lower.includes('gym') || lower.includes('workout') || lower.includes('exercise')) return '🏋️';
-  if (lower.includes('water') || lower.includes('drink')) return '💧';
-  if (lower.includes('read') || lower.includes('book')) return '📚';
-  if (lower.includes('meditat') || lower.includes('mind')) return '🧘';
-  if (lower.includes('code') || lower.includes('dev') || lower.includes('program')) return '💻';
-  if (lower.includes('sleep') || lower.includes('bed')) return '🌙';
-  if (lower.includes('walk') || lower.includes('step') || lower.includes('run')) return '🏃';
-  if (lower.includes('study') || lower.includes('learn')) return '📖';
-  return '🎯';
-}
-
 export default function CreateGoalModal({ initialData }: CreateGoalModalProps) {
   const router = useRouter();
   const { addTemplate, updateTemplate, isLoading } = useGoalStore();
-  const emojiInputRef = useRef<TextInput>(null);
   const isEditing = !!initialData;
 
   const [step, setStep] = useState<'template' | 'form'>(isEditing ? 'form' : 'template');
@@ -71,10 +45,11 @@ export default function CreateGoalModal({ initialData }: CreateGoalModalProps) {
   const [category, setCategory] = useState(initialData?.category ?? 'Personal Growth');
   const [targetCount, setTargetCount] = useState(String(initialData?.targetCount ?? 1));
   const [isDailyMinimum, setIsDailyMinimum] = useState(initialData?.isDailyMinimum ?? true);
-  const [selectedColor, setSelectedColor] = useState(initialData?.color ?? PALETTE[0]);
-  const [selectedEmoji, setSelectedEmoji] = useState(
-    initialData?.icon && initialData.icon !== 'circle' ? initialData.icon : '🎯'
-  );
+  
+  // Clean unified branding: all goals share the theme's primary color and a clean circle indicator
+  const selectedColor = theme.colors.primary;
+  const selectedEmoji = 'circle';
+
   const [frequencyType, setFrequencyType] = useState<'daily' | 'weekly' | 'specific_days'>(
     (initialData?.frequencyType as any) ?? 'daily'
   );
@@ -88,10 +63,8 @@ export default function CreateGoalModal({ initialData }: CreateGoalModalProps) {
     setCategory(preset.category);
     setTargetCount(String(preset.targetCount));
     setIsDailyMinimum(preset.isDailyMinimum);
-    setSelectedColor(preset.color);
     setFrequencyType(preset.frequencyType);
     setSelectedDays(preset.selectedDays ?? []);
-    setSelectedEmoji(getGoalEmoji(preset.title));
     setStep('form');
   };
 
@@ -123,7 +96,7 @@ export default function CreateGoalModal({ initialData }: CreateGoalModalProps) {
       isDailyMinimum,
       isTop3Default: isDailyMinimum,
       color: selectedColor,
-      icon: selectedEmoji || '🎯',
+      icon: selectedEmoji,
       frequencyType,
       selectedDays: frequencyType === 'specific_days' ? selectedDays : [],
       reminderTime: reminderEnabled ? reminderTime : undefined,
@@ -155,7 +128,6 @@ export default function CreateGoalModal({ initialData }: CreateGoalModalProps) {
             style={styles.scratchBtn}
             onPress={() => setStep('form')}
           >
-            <Text style={styles.scratchBtnIcon}>✏️</Text>
             <View>
               <Text style={styles.scratchBtnText}>Start from scratch</Text>
               <Text style={styles.scratchBtnSub}>Define your own custom goal</Text>
@@ -172,7 +144,7 @@ export default function CreateGoalModal({ initialData }: CreateGoalModalProps) {
                   style={({ pressed }) => [styles.templateCard, { opacity: pressed ? 0.85 : 1 }]}
                   onPress={() => applyTemplate(preset)}
                 >
-                  <View style={[styles.templateColorDot, { backgroundColor: preset.color }]} />
+                  <View style={[styles.templateColorDot, { backgroundColor: theme.colors.primary }]} />
                   <View style={styles.templateCardInfo}>
                     <Text style={styles.templateCardTitle}>{preset.title}</Text>
                     <Text style={styles.templateCardMeta}>
@@ -209,10 +181,6 @@ export default function CreateGoalModal({ initialData }: CreateGoalModalProps) {
           </Pressable>
         )}
 
-        <Text style={styles.formTitle}>{isEditing ? 'Edit Goal' : 'New Goal'}</Text>
-        <Text style={styles.formSubtitle}>
-          {isEditing ? 'Update your habit or goal.' : 'Define a habit or goal to track.'}
-        </Text>
 
         {/* Title */}
         <View style={styles.inputGroup}>
@@ -222,66 +190,11 @@ export default function CreateGoalModal({ initialData }: CreateGoalModalProps) {
             placeholder="e.g. Read for 30 mins"
             placeholderTextColor={theme.colors.textMuted}
             value={title}
-            onChangeText={(val) => {
-              setTitle(val);
-              if (!isEditing) {
-                setSelectedEmoji(getGoalEmoji(val));
-              }
-            }}
+            onChangeText={setTitle}
             maxLength={60}
           />
         </View>
 
-        {/* Emoji Selector */}
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Goal Emoji</Text>
-          <Text style={styles.sublabel}>Tap the bubble below to change it to any emoji on your keyboard</Text>
-          <View style={styles.emojiContainer}>
-            <Pressable 
-              style={[styles.emojiBubbleBtn, { borderColor: selectedColor }]} 
-              onPress={() => emojiInputRef.current?.focus()}
-            >
-              <Text style={styles.emojiBubbleText}>{selectedEmoji || '🎯'}</Text>
-            </Pressable>
-            
-            {/* Hidden Input to trigger keyboard */}
-            <TextInput
-              ref={emojiInputRef}
-              style={styles.hiddenInput}
-              value={selectedEmoji}
-              onChangeText={(val) => {
-                const cleaned = val.trim();
-                if (cleaned) {
-                  // Keep only the last typed character/emoji
-                  setSelectedEmoji(cleaned.slice(-2));
-                }
-              }}
-              placeholder="🎯"
-              placeholderTextColor={theme.colors.textMuted}
-              caretHidden
-            />
-          </View>
-        </View>
-
-        {/* Color Picker */}
-        <View style={styles.inputGroup}>
-          <Text style={styles.label}>Color</Text>
-          <View style={styles.paletteRow}>
-            {PALETTE.map((color) => (
-              <Pressable
-                key={color}
-                style={[
-                  styles.colorSwatch,
-                  { backgroundColor: color },
-                  selectedColor === color && styles.colorSwatchSelected,
-                ]}
-                onPress={() => setSelectedColor(color)}
-              >
-                {selectedColor === color && <Check color="#fff" size={14} />}
-              </Pressable>
-            ))}
-          </View>
-        </View>
 
         {/* Category */}
         <View style={styles.inputGroup}>

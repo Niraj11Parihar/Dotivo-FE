@@ -495,15 +495,8 @@ export const useGoalStore = create<GoalState>()(
         }
 
         set({ isSyncing: false });
-
-        await get().fetchQuotes();
-
-        if (!syncFailed && get().offlineQueue.length === 0) {
-          await get().fetchTemplates();
-          const today = getLocalDateString();
-          await get().fetchDailyPlan(today);
-          await get().fetchHistory();
-        }
+        // NOTE: callers (doFullRefresh in _layout.tsx, onRefresh in screens) are
+        // responsible for fetching fresh data after sync completes.
       },
 
       setHistoryRange: (range) => {
@@ -563,6 +556,11 @@ export const useGoalStore = create<GoalState>()(
           existingPlan.goals.forEach((g) => {
             existingProgress[g.goalTemplateId] = { count: g.completedCount, status: g.status };
           });
+        } else {
+          // Date transitioned! Synchronously set currentPlan to local fallback
+          // so the UI instantly resets progress to 0 for the new day
+          const fallback = buildFallbackPlan(date, templates);
+          set({ currentPlan: fallback });
         }
 
         try {
